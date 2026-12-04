@@ -136,7 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        Task { await starAsk.refresh(allowAsk: picker?.window?.isVisible == true) }
+        guard picker?.window?.isVisible == true else { return }
+        Task { await starAsk.refresh(allowAsk: true) }
     }
 
     private func presentPicker(searchQuery: String = "") {

@@ -59,7 +59,7 @@ final class StarAsk {
         onChange?()
     }
 
-    func star() async {
+    func star(beforeOpeningBrowser: () -> Void = {}) async {
         guard !starring else { return }
         starring = true
         generation += 1
@@ -71,6 +71,7 @@ final class StarAsk {
         if result == 0 {
             starred = true
         } else {
+            beforeOpeningBrowser()
             openURL(Self.url)
         }
         onChange?()

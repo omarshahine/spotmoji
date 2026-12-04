@@ -66,14 +66,16 @@ final class StarAskTests: XCTestCase {
             defer { defaults.removePersistentDomain(forName: name) }
             var arguments: [String] = []
             var opened: [URL] = []
+            var browserHandoffs = 0
             let stars = StarAsk(defaults: defaults, run: {
                 arguments = $0
                 return result
             }, openURL: { opened.append($0) })
-            await stars.star()
+            await stars.star(beforeOpeningBrowser: { browserHandoffs += 1 })
             XCTAssertEqual(arguments, ["api", "-X", "PUT", "user/starred/omarshahine/spotmoji"])
             XCTAssertEqual(stars.starred, result == 0)
             XCTAssertEqual(opened, result == 0 ? [] : [StarAsk.url])
+            XCTAssertEqual(browserHandoffs, result == 0 ? 0 : 1)
             XCTAssertTrue(defaults.bool(forKey: StarAsk.askedKey))
             XCTAssertFalse(stars.pending)
         }
@@ -122,12 +124,16 @@ final class StarAskTests: XCTestCase {
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         window.makeFirstResponder(search)
         let responder = window.firstResponder
+        let initialFrame = window.frame
         await stars.refresh(allowAsk: true)
         root.layoutSubtreeIfNeeded()
         XCTAssertTrue(stars.pending)
         XCTAssertEqual(table.selectedRow, 1)
         XCTAssertTrue(window.firstResponder === responder)
         XCTAssertEqual(search.stringValue, "heart")
+        XCTAssertEqual(window.frame.height, initialFrame.height + 108)
+        await stars.refresh(allowAsk: true)
+        XCTAssertEqual(window.frame.height, initialFrame.height + 108)
 
         if let path = ProcessInfo.processInfo.environment["SPOTMOJI_NOTE_SCREENSHOT"] {
             let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds))
@@ -139,8 +145,22 @@ final class StarAskTests: XCTestCase {
         let dismiss = try XCTUnwrap(descendants(root).compactMap { $0 as? NSButton }.first { $0.title == "No Thanks" })
         dismiss.performClick(nil)
         XCTAssertFalse(stars.pending)
+        XCTAssertEqual(window.frame, initialFrame)
         XCTAssertEqual(table.selectedRow, 1)
         XCTAssertTrue(picker.control(search, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
         XCTAssertNotNil(chosen)
+    }
+
+    func testStarHandoffGateEndsWhenPickerRegainsFocus() {
+        var gate = PickerDismissalGate()
+        gate.beginStarring()
+        XCTAssertFalse(gate.claimDismissal(automatically: true))
+        gate.finishTemporaryInteraction()
+        XCTAssertTrue(gate.claimDismissal(automatically: true))
+    }
+
+    func testDeveloperPhotoUsesPackagedResourceResolver() throws {
+        let url = try XCTUnwrap(EmojiStore.resourceBundle().url(forResource: "Omar", withExtension: "jpg"))
+        XCTAssertNotNil(NSImage(contentsOf: url))
     }
 }

@@ -19,3 +19,8 @@ if [[ "$RESOURCE_OUTPUT" != Loaded\ *\ emoji\ records ]]; then
 fi
 
 print "$RESOURCE_OUTPUT"
+
+if [[ ! -f "$APP_PATH/Contents/Resources/Spotmoji_Spotmoji.bundle/Omar.jpg" ]]; then
+    print -u2 "Developer photo missing from packaged resources"
+    exit 1
+fi

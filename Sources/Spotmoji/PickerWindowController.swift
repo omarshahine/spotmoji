@@ -315,7 +315,7 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
 
     private func configureStarNote() {
         let photo = NSImageView()
-        photo.image = Bundle.module.url(forResource: "Omar", withExtension: "jpg")
+        photo.image = EmojiStore.resourceBundle().url(forResource: "Omar", withExtension: "jpg")
             .flatMap { NSImage(contentsOf: $0) }
             ?? NSImage(systemSymbolName: "person.crop.circle.fill", accessibilityDescription: "Omar")
         photo.imageScaling = .scaleProportionallyUpOrDown
@@ -371,13 +371,13 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
     }
 
     @objc private func starOnGitHub() {
-        dismissalGate.beginStarring()
         Task {
-            await starAsk.star()
+            await starAsk.star(beforeOpeningBrowser: { [weak self] in
+                self?.dismissalGate.beginStarring()
+            })
             // A browser fallback may move focus away. Keep the picker alive
             // until the user returns, just as when Sparkle opens a window.
-            if window?.isKeyWindow == true {
-                dismissalGate.finishTemporaryInteraction()
+            if dismissalGate.interaction != .starring, window?.isKeyWindow == true {
                 window?.makeFirstResponder(searchField)
             }
         }
