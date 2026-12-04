@@ -10,6 +10,7 @@ struct PickerDismissalGate {
         case idle
         case choosingEmoji
         case presentingUpdate
+        case starring
     }
 
     private(set) var interaction: Interaction = .idle
@@ -26,6 +27,10 @@ struct PickerDismissalGate {
 
     mutating func beginPresentingUpdate() {
         interaction = .presentingUpdate
+    }
+
+    mutating func beginStarring() {
+        interaction = .starring
     }
 
     mutating func finishTemporaryInteraction() {
@@ -52,6 +57,10 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
     private let tableView = NSTableView()
     private let statusLabel = NSTextField(labelWithString: "")
     private let updateButton = NSButton()
+    private let starButton = NSButton()
+    private let starNote = NSStackView()
+    private let starAsk: StarAsk
+    private var noteVisible = false
     private var dismissalGate = PickerDismissalGate()
     // NSEvent owns this opaque token and removeMonitor is safe during teardown.
     // The controller otherwise accesses it only on the main actor.
@@ -61,13 +70,15 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
         items: [EmojiItem],
         onChoose: @escaping (EmojiItem) -> Void,
         onCancel: @escaping () -> Void,
-        onCheckForUpdates: @escaping () -> Void
+        onCheckForUpdates: @escaping () -> Void,
+        starAsk: StarAsk
     ) {
         self.allItems = items
         self.filteredItems = Array(items.prefix(80))
         self.onChoose = onChoose
         self.onCancel = onCancel
         self.onCheckForUpdates = onCheckForUpdates
+        self.starAsk = starAsk
 
         let panel = PickerPanel(
             contentRect: NSRect(x: 0, y: 0, width: 620, height: 450),
@@ -94,6 +105,8 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
         super.init(window: panel)
         panel.delegate = self
         configureUI()
+        starAsk.onChange = { [weak self] in self?.updateStarPresentation() }
+        updateStarPresentation()
         keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let isCommandW = modifiers.contains(.command)
@@ -142,6 +155,7 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
 
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(searchField)
+        Task { await starAsk.refresh(allowAsk: true) }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -232,6 +246,8 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
 
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.alignment = .center
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
         updateButton.bezelStyle = .accessoryBarAction
@@ -243,7 +259,17 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
         updateButton.action = #selector(checkForUpdates)
         updateButton.isHidden = true
 
-        let footer = NSStackView(views: [statusLabel, updateButton])
+        starButton.title = "Star on GitHub"
+        starButton.bezelStyle = .accessoryBarAction
+        starButton.controlSize = .small
+        starButton.font = .systemFont(ofSize: 11, weight: .medium)
+        starButton.image = NSImage(systemSymbolName: "star", accessibilityDescription: nil)
+        starButton.imagePosition = .imageLeading
+        starButton.target = self
+        starButton.action = #selector(starOnGitHub)
+
+        configureStarNote()
+        let footer = NSStackView(views: [statusLabel, updateButton, starButton])
         footer.orientation = .horizontal
         footer.alignment = .centerY
         footer.spacing = 8
@@ -256,7 +282,12 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
         effect.addSubview(searchField)
         effect.addSubview(separator)
         effect.addSubview(scrollView)
-        effect.addSubview(footer)
+        let bottom = NSStackView(views: [starNote, footer])
+        bottom.orientation = .vertical
+        bottom.alignment = .leading
+        bottom.spacing = 8
+        bottom.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(bottom)
 
         NSLayoutConstraint.activate([
             searchField.topAnchor.constraint(equalTo: effect.topAnchor, constant: 16),
@@ -271,13 +302,85 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
             scrollView.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 10),
             scrollView.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -10),
-            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -6),
+            scrollView.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -6),
 
-            footer.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
-            footer.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
-            footer.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -8),
+            bottom.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 12),
+            bottom.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -12),
+            bottom.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -8),
+            footer.widthAnchor.constraint(equalTo: bottom.widthAnchor),
+            starNote.widthAnchor.constraint(equalTo: bottom.widthAnchor),
             footer.heightAnchor.constraint(equalToConstant: 18),
         ])
+    }
+
+    private func configureStarNote() {
+        let photo = NSImageView()
+        photo.image = Bundle.module.url(forResource: "Omar", withExtension: "jpg")
+            .flatMap { NSImage(contentsOf: $0) }
+            ?? NSImage(systemSymbolName: "person.crop.circle.fill", accessibilityDescription: "Omar")
+        photo.imageScaling = .scaleProportionallyUpOrDown
+        photo.wantsLayer = true
+        photo.layer?.cornerRadius = 28
+        photo.layer?.masksToBounds = true
+        photo.setAccessibilityLabel("Omar, Spotmoji’s developer")
+        NSLayoutConstraint.activate([
+            photo.widthAnchor.constraint(equalToConstant: 56),
+            photo.heightAnchor.constraint(equalToConstant: 56),
+        ])
+        let copy = NSTextField(wrappingLabelWithString: "Hey, I'm Omar, and I'm the developer of Spotmoji. If you love this app, please consider starring it on GitHub. I'll only ever ask this once.")
+        copy.font = .systemFont(ofSize: 13)
+        let star = NSButton(title: "Star on GitHub", target: self, action: #selector(starOnGitHub))
+        star.bezelStyle = .rounded
+        star.bezelColor = .controlAccentColor
+        let dismiss = NSButton(title: "No Thanks", target: self, action: #selector(dismissStarNote))
+        dismiss.bezelStyle = .rounded
+        let buttons = NSStackView(views: [star, dismiss])
+        buttons.spacing = 8
+        let text = NSStackView(views: [copy, buttons])
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = 10
+        starNote.setViews([photo, text], in: .leading)
+        starNote.orientation = .horizontal
+        starNote.alignment = .top
+        starNote.spacing = 14
+        starNote.edgeInsets = NSEdgeInsets(top: 12, left: 6, bottom: 8, right: 6)
+        starNote.heightAnchor.constraint(equalToConstant: 100).isActive = true
+        starNote.isHidden = true
+    }
+
+    private func updateStarPresentation() {
+        starButton.isHidden = starAsk.starred
+        let visible = starAsk.pending
+        guard noteVisible != visible else { return }
+        noteVisible = visible
+        starNote.isHidden = !visible
+        // Grow downwards so the search field and existing result rows stay put.
+        if let window {
+            var frame = window.frame
+            let delta: CGFloat = visible ? 108 : -108
+            frame.origin.y -= delta
+            frame.size.height += delta
+            window.setFrame(frame, display: true)
+        }
+    }
+
+    @objc private func dismissStarNote() {
+        starAsk.dismiss()
+        window?.makeFirstResponder(searchField)
+    }
+
+    @objc private func starOnGitHub() {
+        dismissalGate.beginStarring()
+        Task {
+            await starAsk.star()
+            // A browser fallback may move focus away. Keep the picker alive
+            // until the user returns, just as when Sparkle opens a window.
+            if window?.isKeyWindow == true {
+                dismissalGate.finishTemporaryInteraction()
+                window?.makeFirstResponder(searchField)
+            }
+        }
     }
 
     func controlTextDidChange(_ notification: Notification) {

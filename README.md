@@ -64,6 +64,8 @@ Spotmoji opens invisibly, copies the emoji, returns focus to the app you were us
 
 Press <kbd>Escape</kbd> or <kbd>Command</kbd> + <kbd>W</kbd>, or click outside the picker, to dismiss it.
 
+The picker includes a small **Star on GitHub** button, which hides once starred. After five successful pastes, a personal note appears once on your next picker launch. **No Thanks** dismisses it permanently, and you can keep searching and pasting while it is visible. Spotlight pastes count toward the five uses but never show the note.
+
 macOS asks for Accessibility permission once so Spotmoji can return focus and send the paste command. If permission is not granted, the selected emoji is still copied.
 
 ## Why Spotmoji?
