@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingSpotlightQuery: String?
     private var pendingSpotlightItemIdentifier: String?
     private let updateManager = UpdateManager()
+    private let starAsk = StarAsk()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -25,7 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 items: items,
                 onChoose: { [weak self] item in self?.choose(item) },
                 onCancel: { NSApp.terminate(nil) },
-                onCheckForUpdates: { [weak self] in self?.updateManager.checkForUpdates() }
+                onCheckForUpdates: { [weak self] in self?.updateManager.checkForUpdates() },
+                starAsk: starAsk
             )
             updateManager.onAvailableUpdateChanged = { [weak self] version in
                 self?.picker?.showAvailableUpdate(version: version)
@@ -133,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard picker?.window?.isVisible == true else { return }
+        Task { await starAsk.refresh(allowAsk: true) }
+    }
+
     private func presentPicker(searchQuery: String = "") {
         picker?.showPicker(searchQuery: searchQuery)
         updateManager.probeForUpdateIfNeeded()
@@ -142,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PasteCoordinator.paste(item.emoji, into: targetApp) { [weak self] result in
             switch result {
             case .pasted:
+                self?.starAsk.recordPaste()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                     NSApp.terminate(nil)
                 }

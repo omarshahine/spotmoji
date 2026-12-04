@@ -257,7 +257,7 @@ enum EmojiStore {
     /// when the executable is copied into a manually assembled app bundle. A
     /// standard macOS app stores SwiftPM resource bundles in Contents/Resources,
     /// so prefer that location and retain Bundle.module for tests and `swift run`.
-    private static func resourceBundle() -> Bundle {
+    static func resourceBundle() -> Bundle {
         if let appResources = packagedResourceBundle() {
             return appResources
         }
