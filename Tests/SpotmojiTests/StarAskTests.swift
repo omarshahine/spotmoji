@@ -128,6 +128,8 @@ final class StarAskTests: XCTestCase {
         await stars.refresh(allowAsk: true)
         root.layoutSubtreeIfNeeded()
         XCTAssertTrue(stars.pending)
+        XCTAssertEqual(descendants(root).compactMap { $0 as? NSButton }
+            .filter { $0.title == "Star on GitHub" && !$0.isHidden }.count, 1)
         XCTAssertEqual(table.selectedRow, 1)
         XCTAssertTrue(window.firstResponder === responder)
         XCTAssertEqual(search.stringValue, "heart")
@@ -162,5 +164,22 @@ final class StarAskTests: XCTestCase {
     func testDeveloperPhotoUsesPackagedResourceResolver() throws {
         let url = try XCTUnwrap(EmojiStore.resourceBundle().url(forResource: "Omar", withExtension: "jpg"))
         XCTAssertNotNil(NSImage(contentsOf: url))
+    }
+
+    func testSimultaneousPickerAndActivationRefreshShareOneCheck() async {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        var calls = 0
+        var continuation: CheckedContinuation<Int32?, Never>?
+        let stars = StarAsk(defaults: defaults, run: { _ in
+            calls += 1
+            return await withCheckedContinuation { continuation = $0 }
+        })
+        let first = Task { await stars.refresh(allowAsk: true) }
+        while continuation == nil { await Task.yield() }
+        await stars.refresh(allowAsk: true)
+        XCTAssertEqual(calls, 1)
+        continuation?.resume(returning: 1)
+        await first.value
     }
 }

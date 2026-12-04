@@ -14,6 +14,7 @@ final class StarAsk {
     private let eligibleAtLaunch: Bool
     private var generation = 0
     private var starring = false
+    private var refreshing = false
     private(set) var starred = false
     var onChange: (() -> Void)?
 
@@ -37,7 +38,9 @@ final class StarAsk {
     }
 
     func refresh(allowAsk: Bool) async {
-        guard !starring else { return }
+        guard !starring, !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
         generation += 1
         let started = generation
         let result = await run(["api", "user/starred/\(Self.repo)"])

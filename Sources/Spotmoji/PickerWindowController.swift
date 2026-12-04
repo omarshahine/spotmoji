@@ -350,7 +350,7 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
     }
 
     private func updateStarPresentation() {
-        starButton.isHidden = starAsk.starred
+        starButton.isHidden = starAsk.starred || starAsk.pending
         let visible = starAsk.pending
         guard noteVisible != visible else { return }
         noteVisible = visible
@@ -375,8 +375,9 @@ final class PickerWindowController: NSWindowController, NSWindowDelegate, NSSear
             await starAsk.star(beforeOpeningBrowser: { [weak self] in
                 self?.dismissalGate.beginStarring()
             })
-            // A browser fallback may move focus away. Keep the picker alive
-            // until the user returns, just as when Sparkle opens a window.
+            // Issue #14: "Clicking Star on GitHub must not paste or quit.
+            // Keep the picker open" also applies to browser fallback. Keep
+            // this handoff protected until windowDidBecomeKey on return.
             if dismissalGate.interaction != .starring, window?.isKeyWindow == true {
                 window?.makeFirstResponder(searchField)
             }
