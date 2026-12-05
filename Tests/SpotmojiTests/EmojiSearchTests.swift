@@ -149,12 +149,18 @@ final class EmojiSearchTests: XCTestCase {
         let startedAt = Date(timeIntervalSince1970: 1_000_000)
         let completedAt = startedAt.addingTimeInterval(2)
 
+        XCTAssertNil(defaults.object(forKey: "SpotmojiLastUpdateProbeDate"))
         XCTAssertTrue(manager.beginProbeIfNeeded(now: startedAt))
+        XCTAssertNil(defaults.object(forKey: "SpotmojiLastUpdateProbeDate"))
         XCTAssertFalse(manager.beginProbeIfNeeded(now: startedAt))
         XCTAssertTrue(UpdateManager.shouldProbe(lastProbeDate: nil, now: completedAt))
 
         manager.finishProbe(now: completedAt)
 
+        XCTAssertEqual(defaults.object(forKey: "SpotmojiLastUpdateProbeDate") as? Date, completedAt)
+        let restored = UpdateManager(defaults: UserDefaults(suiteName: suiteName)!)
+        XCTAssertFalse(restored.beginProbeIfNeeded(now: completedAt))
+        XCTAssertTrue(restored.beginProbeIfNeeded(now: completedAt.addingTimeInterval(UpdateManager.probeInterval)))
         XCTAssertFalse(manager.beginProbeIfNeeded(now: completedAt))
     }
 

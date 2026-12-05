@@ -180,12 +180,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          PREVIOUS_TAG="$(
-            gh release list --repo "$GITHUB_REPOSITORY" --limit 20 \
-              --json tagName,isDraft,isPrerelease \
-              --jq '.[] | select(.isDraft == false and .isPrerelease == false) | .tagName' |
-              awk -v current="$GITHUB_REF_NAME" '$0 != current { print; exit }'
-          )"
+          PREVIOUS_TAG="$(python3 scripts/release-safety.py previous "$GITHUB_REPOSITORY" "$VERSION")"
           if [[ -z "$PREVIOUS_TAG" ]]; then
             echo "No previous release; skipping upgrade-path verification."
             exit 0
@@ -241,7 +236,8 @@ jobs:
           sed \
             -e "s/__VERSION__/$VERSION/g" \
             -e "s/__SHA256__/$SHA256/g" \
-            packaging/spotmoji.rb.template > homebrew-tap/Casks/spotmoji.rb
+            packaging/spotmoji.rb.template > release/spotmoji.rb
+          ditto release/spotmoji.rb homebrew-tap/Casks/spotmoji.rb
           brew style homebrew-tap/Casks/spotmoji.rb
           brew tap-new --no-git spotmoji/validation
           VALIDATION_TAP="$(brew --repository spotmoji/validation)"
@@ -257,12 +253,8 @@ jobs:
           set -euo pipefail
           git -C homebrew-tap config user.name "Spotmoji Release Bot"
           git -C homebrew-tap config user.email "10343873+omarshahine@users.noreply.github.com"
-          git -C homebrew-tap add -- Casks/spotmoji.rb
-          if git -C homebrew-tap diff --cached --quiet; then
-            exit 0
-          fi
-          git -C homebrew-tap commit -m "spotmoji $VERSION"
-          git -C homebrew-tap push origin HEAD:main
+          git -C homebrew-tap restore -- Casks/spotmoji.rb
+          python3 scripts/release-safety.py push-cask homebrew-tap release/spotmoji.rb "$VERSION"
 
       - name: Remove temporary signing keychain
         if: always()

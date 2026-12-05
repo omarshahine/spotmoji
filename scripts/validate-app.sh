@@ -20,7 +20,12 @@ fi
 
 print "$RESOURCE_OUTPUT"
 
-if [[ ! -f "$APP_PATH/Contents/Resources/Spotmoji_Spotmoji.bundle/Omar.jpg" ]]; then
-    print -u2 "Developer photo missing from packaged resources"
-    exit 1
-fi
+# SwiftPM emits flat bundles on older toolchains and Contents/Resources on newer ones.
+RESOURCE_BUNDLE="$APP_PATH/Contents/Resources/Spotmoji_Spotmoji.bundle"
+for SOURCE_IMAGE in "$PROJECT_DIR"/Sources/Spotmoji/Resources/*.jpg; do
+    IMAGE_NAME="${SOURCE_IMAGE:t}"
+    if [[ ! -f "$RESOURCE_BUNDLE/$IMAGE_NAME" && ! -f "$RESOURCE_BUNDLE/Contents/Resources/$IMAGE_NAME" ]]; then
+        print -u2 "Developer photo missing from packaged resources"
+        exit 1
+    fi
+done

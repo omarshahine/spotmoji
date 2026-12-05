@@ -26,6 +26,9 @@ jobs:
       - name: Test
         run: swift test
 
+      - name: Test release safety
+        run: python3 -m unittest discover -s scripts -p test_*.py
+
       - name: Validate scripts
         run: |
           bash -n scripts/update-search-data.sh
