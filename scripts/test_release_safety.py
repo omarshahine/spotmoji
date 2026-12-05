@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import subprocess
 import tempfile
@@ -33,14 +34,17 @@ class ReleaseSafetyTests(unittest.TestCase):
         with patch.object(safety, "run", return_value=json.dumps([release("v2.0.0")])):
             self.assertEqual(safety.previous_release("example/project", "1.0.0"), "")
 
-    def publish(self, versions, failures=0):
+    def publish(self, versions, failures=0, current_sha="old"):
         calls = []
         tips = iter(versions)
         def run(*args, **kwargs):
             nonlocal failures
             calls.append(args)
             if args[1] == "show":
-                return f"  version \"{next(tips)}\""
+                tip = next(tips)
+                if tip is None:
+                    raise subprocess.CalledProcessError(128, args)
+                return f"version \"{tip}\"\nsha256 \"{current_sha}\"\n"
             if args[1] == "push" and failures:
                 failures -= 1
                 raise subprocess.CalledProcessError(1, args)
@@ -48,16 +52,32 @@ class ReleaseSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "Casks").mkdir()
             candidate = Path(directory, "candidate.rb")
-            candidate.write_text("version \"2.0.0\"\n")
+            candidate.write_text("version \"2.0.0\"\nsha256 \"new\"\n")
             with patch.object(safety, "run", side_effect=run):
                 result = safety.push_cask(directory, candidate, "2.0.0")
         return result, calls
 
-    def test_older_or_equal_candidate_never_commits(self):
-        for tip in ["3.0.0", "2.0.0"]:
-            result, calls = self.publish([tip])
-            self.assertFalse(result)
-            self.assertFalse(any(call[1] == "commit" for call in calls))
+    def test_older_candidate_never_commits_and_names_versions(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            result, calls = self.publish(["3.0.0"])
+        self.assertFalse(result)
+        self.assertFalse(any(call[1] == "commit" for call in calls))
+        self.assertIn("3.0.0", output.getvalue())
+        self.assertIn("2.0.0", output.getvalue())
+
+    def test_same_version_different_sha_publishes(self):
+        result, calls = self.publish(["2.0.0"])
+        self.assertTrue(result)
+        self.assertTrue(any(call[1] == "push" for call in calls))
+
+    def test_same_version_identical_payload_never_commits(self):
+        result, calls = self.publish(["2.0.0"], current_sha="new")
+        self.assertFalse(result)
+        self.assertFalse(any(call[1] == "commit" for call in calls))
+
+    def test_missing_current_cask_has_clear_error(self):
+        with self.assertRaisesRegex(RuntimeError, "Cannot read.*Casks/spotmoji.rb.*origin/main"):
+            self.publish([None])
 
     def test_concurrent_newer_publisher_prevents_downgrade_on_retry(self):
         result, calls = self.publish(["1.0.0", "3.0.0"], failures=1)

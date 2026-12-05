@@ -15,7 +15,7 @@ def version(value):
 
 
 def run(*args, cwd=None):
-    return subprocess.check_output(args, cwd=cwd, text=True).strip()
+    return subprocess.check_output(args, cwd=cwd, text=True)
 
 
 def previous_release(repository, candidate):
@@ -39,11 +39,18 @@ def push_cask(tap, candidate_path, candidate, attempts=3):
     payload = Path(candidate_path).read_text()
     for _ in range(attempts):
         run("git", "fetch", "origin", "main", cwd=tap)
-        current = run("git", "show", "origin/main:Casks/spotmoji.rb", cwd=tap)
+        try:
+            current = run("git", "show", "origin/main:Casks/spotmoji.rb", cwd=tap)
+        except subprocess.CalledProcessError as error:
+            raise RuntimeError("Cannot read Casks/spotmoji.rb on origin/main; verify the tap contains the cask") from error
         match = re.search(r"^\s*version \"([^\"]+)\"", current, re.MULTILINE)
         if not match:
             raise ValueError("Cannot determine current cask version")
-        if version(candidate) <= version(match.group(1)):
+        current_version = match.group(1)
+        if version(candidate) < version(current_version):
+            print(f"Skipping cask {candidate}: tap already contains newer version {current_version}")
+            return False
+        if payload == current:
             return False
         run("git", "switch", "--detach", "origin/main", cwd=tap)
         Path(tap, "Casks/spotmoji.rb").write_text(payload)
