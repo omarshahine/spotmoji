@@ -25,7 +25,7 @@ RESOURCE_BUNDLE="$APP_PATH/Contents/Resources/Spotmoji_Spotmoji.bundle"
 for SOURCE_IMAGE in "$PROJECT_DIR"/Sources/Spotmoji/Resources/*.jpg; do
     IMAGE_NAME="${SOURCE_IMAGE:t}"
     if [[ ! -f "$RESOURCE_BUNDLE/$IMAGE_NAME" && ! -f "$RESOURCE_BUNDLE/Contents/Resources/$IMAGE_NAME" ]]; then
-        print -u2 "Developer photo missing from packaged resources"
+        print -u2 "Packaged resource missing: $IMAGE_NAME"
         exit 1
     fi
 done
