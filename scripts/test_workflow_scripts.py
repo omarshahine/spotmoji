@@ -1,0 +1,69 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class WorkflowScriptTests(unittest.TestCase):
+    def test_missing_packaged_image_names_resource(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts/validate-app.sh", root / "scripts")
+            resources = root / "Sources/Spotmoji/Resources"
+            resources.mkdir(parents=True)
+            (resources / "sample.jpg").touch()
+            app = root / "Sample.app"
+            (app / "Contents/MacOS").mkdir(parents=True)
+            binary = app / "Contents/MacOS/Spotmoji"
+            binary.write_text("#!/bin/sh\necho 'Loaded 1 emoji records'\n")
+            binary.chmod(0o755)
+            commands = root / "bin"
+            commands.mkdir()
+            for command in ("plutil", "codesign"):
+                stub = commands / command
+                stub.write_text("#!/bin/sh\nexit 0\n")
+                stub.chmod(0o755)
+            result = subprocess.run(
+                ["zsh", str(root / "scripts/validate-app.sh"), str(app)],
+                env={**os.environ, "PATH": f"{commands}:{os.environ['PATH']}"},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Packaged resource missing: sample.jpg", result.stderr)
+
+    def test_discovery_pattern_survives_matching_root_file(self):
+        line = next(line.strip()[5:] for line in
+                    (ROOT / ".github/workflows/ci.yml").read_text().splitlines()
+                    if "run: python3 -m unittest" in line)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "test_unrelated.py").touch()
+            (root / "scripts").mkdir()
+            (root / "scripts/test_expected.py").write_text(
+                "import unittest\nclass Example(unittest.TestCase):\n"
+                "    def test_example(self): self.assertTrue(True)\n")
+            result = subprocess.run(["bash", "-c", line], cwd=root,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Ran 1 test", result.stderr)
+
+    def test_untracked_cask_reaches_safety_check(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        block = workflow.split("- name: Push Homebrew cask\n", 1)[1].split("\n      - name:", 1)[0]
+        commands = block.split("run: |\n", 1)[1]
+        # Exercise the workflow's restore with a real empty tap, stopping before publication.
+        commands = "\n".join(line[10:] for line in commands.splitlines()
+                             if "config user." not in line)
+        commands = commands.split("python3 scripts/release-safety.py", 1)[0] + "echo safety-check-reached\n"
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["git", "init", "-q", "homebrew-tap"], cwd=directory, check=True)
+            result = subprocess.run(["bash", "-c", commands], cwd=directory,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("safety-check-reached", result.stdout)

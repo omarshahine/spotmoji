@@ -253,7 +253,9 @@ jobs:
           set -euo pipefail
           git -C homebrew-tap config user.name "Spotmoji Release Bot"
           git -C homebrew-tap config user.email "10343873+omarshahine@users.noreply.github.com"
-          git -C homebrew-tap restore -- Casks/spotmoji.rb
+          if git -C homebrew-tap ls-files --error-unmatch Casks/spotmoji.rb >/dev/null 2>&1; then
+            git -C homebrew-tap restore -- Casks/spotmoji.rb
+          fi
           python3 scripts/release-safety.py push-cask homebrew-tap release/spotmoji.rb "$VERSION"
 
       - name: Remove temporary signing keychain
