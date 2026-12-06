@@ -57,16 +57,33 @@ class WorkflowScriptTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         block = workflow.split("- name: Push Homebrew cask\n", 1)[1].split("\n      - name:", 1)[0]
         commands = block.split("run: |\n", 1)[1]
-        # The earlier workflow step copies the candidate into the tap without tracking it.
-        commands = "\n".join(line[10:] for line in commands.splitlines()
-                             if "config user." not in line)
-        commands = commands.split("python3 scripts/release-safety.py", 1)[0] + "echo safety-check-reached\n"
+        commands = "\n".join(line[10:] for line in commands.splitlines())
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["git", "init", "-q", "homebrew-tap"], cwd=directory, check=True)
             cask = Path(directory) / "homebrew-tap/Casks/spotmoji.rb"
             cask.parent.mkdir()
             cask.write_text('version "2.0.0"\n')
-            result = subprocess.run(["bash", "-c", commands], cwd=directory,
-                                    capture_output=True, text=True)
+            release = Path(directory) / "release"
+            release.mkdir()
+            candidate = release / "spotmoji.rb"
+            candidate.write_text(cask.read_text())
+            commands_dir = Path(directory) / "bin"
+            commands_dir.mkdir()
+            recorder = commands_dir / "python3"
+            recorder.write_text("#!/bin/sh\nprintf \"%s\\n\" \"$@\" > \"$CALL_LOG\"\n")
+            recorder.chmod(0o755)
+            call_log = Path(directory) / "call.log"
+            result = subprocess.run(
+                ["bash", "-c", commands], cwd=directory,
+                env={**os.environ, "PATH": f"{commands_dir}:{os.environ['PATH']}",
+                     "CALL_LOG": str(call_log), "VERSION": "2.0.0"},
+                capture_output=True, text=True,
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("safety-check-reached", result.stdout)
+            self.assertTrue(call_log.exists(), "Workflow did not invoke the safety check")
+            self.assertEqual(call_log.read_text().splitlines(), [
+                "scripts/release-safety.py", "push-cask", "homebrew-tap",
+                "release/spotmoji.rb", "2.0.0",
+            ])
+            self.assertFalse(cask.exists(), "Untracked copy would block switching to remote main")
+            self.assertEqual(candidate.read_text(), 'version "2.0.0"\n')

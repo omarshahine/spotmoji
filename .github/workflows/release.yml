@@ -255,6 +255,8 @@ jobs:
           git -C homebrew-tap config user.email "10343873+omarshahine@users.noreply.github.com"
           if git -C homebrew-tap ls-files --error-unmatch Casks/spotmoji.rb >/dev/null 2>&1; then
             git -C homebrew-tap restore -- Casks/spotmoji.rb
+          elif [[ -f homebrew-tap/Casks/spotmoji.rb ]]; then
+            mv homebrew-tap/Casks/spotmoji.rb release/spotmoji.rb
           fi
           python3 scripts/release-safety.py push-cask homebrew-tap release/spotmoji.rb "$VERSION"
 
