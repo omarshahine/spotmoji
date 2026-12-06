@@ -57,12 +57,15 @@ class WorkflowScriptTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         block = workflow.split("- name: Push Homebrew cask\n", 1)[1].split("\n      - name:", 1)[0]
         commands = block.split("run: |\n", 1)[1]
-        # Exercise the workflow's restore with a real empty tap, stopping before publication.
+        # The earlier workflow step copies the candidate into the tap without tracking it.
         commands = "\n".join(line[10:] for line in commands.splitlines()
                              if "config user." not in line)
         commands = commands.split("python3 scripts/release-safety.py", 1)[0] + "echo safety-check-reached\n"
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["git", "init", "-q", "homebrew-tap"], cwd=directory, check=True)
+            cask = Path(directory) / "homebrew-tap/Casks/spotmoji.rb"
+            cask.parent.mkdir()
+            cask.write_text('version "2.0.0"\n')
             result = subprocess.run(["bash", "-c", commands], cwd=directory,
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
